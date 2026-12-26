@@ -1,0 +1,83 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 8b4d7c1e9f2a4b6c8d1e2f3a4b5c6d7e
+      name: Templates/Virtualization
+  templates:
+    - uuid: 4a8b0d3f5c2e4f9ab2c3d4e5f6a7b8c9
+      template: 'VMware VM Disk-to-Datastore Mapping Add-on'
+      name: 'VMware VM Disk-to-Datastore Mapping Add-on'
+      description: |
+        Maps every VMware VM virtual disk (scsi0:0 .. scsi0:15) to its backing vCenter Datastore in Zabbix
+        using a single Trapper master item, a summary dependent item, and automatic LLD per SCSI disk.
+
+        Companion template for:
+        https://github.com/AmirHesamNiami/grafana-zabbix-vcenter-folder-dashboard
+      groups:
+        - name: Templates/Virtualization
+      items:
+        - uuid: 5b9c1e4a6d3f4a0bc3d4e5f6a7b8c9d0
+          name: 'VM disk raw JSON'
+          type: TRAP
+          key: 'vmware.vm.property[{$VMWARE.URL},{$VMWARE.VM.UUID},config.hardware.device]'
+          delay: '0'
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          description: 'Master trapper item receiving JSON array of virtual disks: [{"label":"Hard disk 1","scsi":"scsi0:0","datastore":"DS01"}]'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 6c0d2f5b7e4a4b1cd4e5f6a7b8c9d0e1
+          name: 'VM Datastore'
+          type: DEPENDENT
+          key: vm.datastore.list
+          delay: '0'
+          history: 7d
+          trends: '0'
+          value_type: TEXT
+          description: 'Comma-separated summary of all virtual disks and their backing datastores.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - "var arr = JSON.parse(value); return arr.map(function(d){ return d.label + ':' + d.datastore; }).join(',');"
+          master_item:
+            key: 'vmware.vm.property[{$VMWARE.URL},{$VMWARE.VM.UUID},config.hardware.device]'
+          tags:
+            - tag: Datastore
+              value: Name
+      discovery_rules:
+        - uuid: 7d1e3a6c8f5b4c2de5f6a7b8c9d0e1f2
+          name: 'vm disk datastore discovery'
+          type: DEPENDENT
+          key: vm.disk.ds.discovery
+          delay: '0'
+          lifetime: 7d
+          item_prototypes:
+            - uuid: 8e2f4b7d9a6c4d3ef6a7b8c9d0e1f2a3
+              name: 'datastore: [{#DISKLABEL}] [{#SCSI}]'
+              type: DEPENDENT
+              key: 'vm.disk.ds.name[{#SCSI}]'
+              delay: '0'
+              history: 31d
+              trends: '0'
+              value_type: TEXT
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - "$[?(@.scsi=='{#SCSI}')].datastore"
+                - type: JAVASCRIPT
+                  parameters:
+                    - 'return JSON.parse(value)[0];'
+              master_item:
+                key: 'vmware.vm.property[{$VMWARE.URL},{$VMWARE.VM.UUID},config.hardware.device]'
+              tags:
+                - tag: component
+                  value: disk
+          master_item:
+            key: 'vmware.vm.property[{$VMWARE.URL},{$VMWARE.VM.UUID},config.hardware.device]'
+          lld_macro_paths:
+            - lld_macro: '{#DISKLABEL}'
+              path: $.label
+            - lld_macro: '{#SCSI}'
+              path: $.scsi
